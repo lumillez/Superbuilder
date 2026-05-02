@@ -1,7 +1,6 @@
 const MODEL = 'claude-sonnet-4-6';
 const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages';
 const SF_API_VERSION = '60.0';
-const MAX_KEY_FIELDS = 5;
 
 const apiKeyInput = document.getElementById('apiKey');
 const fileInput = document.getElementById('fileInput');
@@ -33,16 +32,6 @@ let lastRules = [];
 let lastPackageBlob = null;
 let lastPackageName = 'cremanski-superbuilder.zip';
 const picklistValuesStore = {};
-
-// === Tools navigation ===
-document.getElementById('tool-cj').addEventListener('click', () => {
-  document.getElementById('cj-tool').classList.remove('hidden');
-  document.getElementById('cj-tool').scrollIntoView({ behavior: 'smooth', block: 'start' });
-});
-document.getElementById('closeTool').addEventListener('click', () => {
-  document.getElementById('cj-tool').classList.add('hidden');
-  window.scrollTo({ top: 0, behavior: 'smooth' });
-});
 
 // === File upload ===
 dropZone.addEventListener('click', () => fileInput.click());
@@ -165,9 +154,7 @@ Extract the following:
 
 2. **Stages** — list ALL stage names in order from left to right (column headers at the top). Use the EXACT name as written.
 
-3. **Per-stage guidance** — under each stage header in the diagram there is usually a short description / guidance text. Capture it as "guidance" (1-2 sentences max, paraphrase if too long, max 250 chars). This is shown on Salesforce Path as coaching text.
-
-4. **Required fields per stage** — look at the "DATA REQUIREMENTS" section under each column. Include EVERY field listed.
+3. **Required fields per stage** — look at the "DATA REQUIREMENTS" section under each column. Include EVERY field listed.
 
    For each field, return:
    - "label": the user-visible field name, WITHOUT any type indicator in parentheses.
@@ -184,12 +171,11 @@ Extract the following:
      - "Priority [High|Medium|Low]" → values: ["High", "Medium", "Low"]
      Otherwise use [].
 
-5. **lostStageName** — the exact name of the "lost" / "disqualified" stage.
+4. **lostStageName** — the exact name of the "lost" / "disqualified" stage.
 
 IMPORTANT:
 - Include every stage from the diagram, even if its DATA REQUIREMENTS section is empty (return an empty fields array).
 - Do not skip stages.
-- Always include "guidance" (use empty string only if absolutely no description text exists).
 
 Return ONLY valid JSON, no markdown wrapping:
 {
@@ -199,7 +185,6 @@ Return ONLY valid JSON, no markdown wrapping:
   "stages": [
     {
       "name": "Stage Name",
-      "guidance": "Short coaching text...",
       "fields": [
         { "label": "...", "apiName": "...", "type": "text", "values": [] }
       ]
@@ -259,10 +244,9 @@ function populateConfig(result) {
   refreshPicklistValuesUI();
 }
 
-function addStage(stage = { name: '', guidance: '', fields: [] }) {
+function addStage(stage = { name: '', fields: [] }) {
   const node = stageTemplate.content.firstElementChild.cloneNode(true);
   node.querySelector('.stage-name').value = stage.name || '';
-  node.querySelector('.stage-guidance').value = stage.guidance || '';
   node.querySelector('.remove-stage').addEventListener('click', () => {
     node.remove();
     refreshPicklistValuesUI();
@@ -309,7 +293,7 @@ function addField(tbody, field) {
 }
 
 document.getElementById('addStageBtn').addEventListener('click', () => {
-  addStage({ name: '', guidance: '', fields: [{ label: '', apiName: '', type: 'text' }] });
+  addStage({ name: '', fields: [{ label: '', apiName: '', type: 'text' }] });
 });
 
 // === Picklist values UI ===
@@ -433,7 +417,6 @@ function readConfigFromUI() {
   for (const block of stagesContainer.querySelectorAll('.stage-block')) {
     const name = block.querySelector('.stage-name').value.trim();
     if (!name) continue;
-    const guidance = block.querySelector('.stage-guidance').value.trim();
     const fields = [];
     for (const row of block.querySelectorAll('.field-row')) {
       const label = row.querySelector('.field-label').value.trim();
@@ -442,7 +425,7 @@ function readConfigFromUI() {
       if (!label || !apiName) continue;
       fields.push({ label, apiName, type });
     }
-    stages.push({ name, guidance, fields });
+    stages.push({ name, fields });
   }
 
   // Snapshot picklist values from current UI
@@ -639,53 +622,6 @@ function validationRuleXml(rule) {
     </validationRules>`;
 }
 
-function buildBusinessProcessXml(processName, stages, lostStage, includeDefault) {
-  const allValues = stages.map(s => s.name);
-  if (!allValues.includes(lostStage)) allValues.push(lostStage);
-  const valuesXml = allValues.map((v, i) => {
-    const defaultLine = includeDefault
-      ? `\n            <default>${i === 0 ? 'true' : 'false'}</default>`
-      : '';
-    return `        <values>
-            <fullName>${escapeXml(urlEncodePicklistValue(v))}</fullName>${defaultLine}
-        </values>`;
-  }).join('\n');
-  return `    <businessProcesses>
-        <fullName>${escapeXml(processName)}</fullName>
-        <description>Generated by Cremanski Superbuilder</description>
-        <isActive>true</isActive>
-${valuesXml}
-    </businessProcesses>`;
-}
-
-function buildRecordTypeXml(developerName, label, businessProcessName, stageField, stages, lostStage, includeStagePicklist) {
-  let body = `        <fullName>${escapeXml(developerName)}</fullName>
-        <active>true</active>`;
-  if (businessProcessName) {
-    body += `\n        <businessProcess>${escapeXml(businessProcessName)}</businessProcess>`;
-  }
-  body += `\n        <label>${escapeXml(label)}</label>`;
-
-  if (includeStagePicklist) {
-    const allValues = stages.map(s => s.name);
-    if (!allValues.includes(lostStage)) allValues.push(lostStage);
-    const valuesXml = allValues.map((v, i) =>
-      `            <values>
-                <fullName>${escapeXml(urlEncodePicklistValue(v))}</fullName>
-                <default>${i === 0 ? 'true' : 'false'}</default>
-            </values>`
-    ).join('\n');
-    body += `
-        <picklistValues>
-            <picklist>${escapeXml(stageField)}</picklist>
-${valuesXml}
-        </picklistValues>`;
-  }
-
-  return `    <recordTypes>
-${body}
-    </recordTypes>`;
-}
 
 // === Standard value sets (Lead Status, Opportunity Stage) ===
 function buildOpportunityStageStandardValueSet(stages, lostStage) {
@@ -750,40 +686,9 @@ ${items}
 `;
 }
 
-// === Path Assistant XML ===
-function buildPathAssistantXml(config) {
-  const { objectApiName, stageField, recordType, stages } = config;
-  const masterLabel = `${objectApiName.replace(/__c$/, '')} Path`;
-
-  const steps = stages.map(stage => {
-    const keyFields = stage.fields.slice(0, MAX_KEY_FIELDS);
-    const fieldLines = keyFields.map(f => `        <fieldNames>${escapeXml(f.apiName)}</fieldNames>`).join('\n');
-    const guidanceText = stage.guidance ? stage.guidance : '';
-    return `    <pathAssistantSteps>
-${fieldLines}
-        <info>${escapeXml(guidanceText)}</info>
-        <picklistValueName>${escapeXml(stage.name)}</picklistValueName>
-    </pathAssistantSteps>`;
-  }).join('\n');
-
-  const rtLine = recordType
-    ? `    <recordTypeName>${escapeXml(recordType)}</recordTypeName>\n`
-    : '';
-
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<PathAssistant xmlns="http://soap.sforce.com/2006/04/metadata">
-    <active>true</active>
-    <entityName>${escapeXml(objectApiName)}</entityName>
-    <fieldName>${escapeXml(stageField)}</fieldName>
-    <masterLabel>${escapeXml(masterLabel)}</masterLabel>
-${rtLine}${steps}
-</PathAssistant>
-`;
-}
-
 // === Build the package ===
 function buildPackage(config, rules) {
-  const { objectType, objectApiName, stageField, lostStage, lostReasonField, stages, recordType } = config;
+  const { objectType, objectApiName, stageField, lostStage, lostReasonField, stages } = config;
 
   // Collect custom fields (those with __c). Standard fields are skipped.
   const customFields = [];
@@ -820,25 +725,7 @@ function buildPackage(config, rules) {
 
   const fieldsXml = customFields.map(fieldXml).join('\n');
   const rulesXml = rules.map(validationRuleXml).join('\n');
-
-  // Build BusinessProcess (Lead/Opportunity only) and RecordType
-  let businessProcessName = null;
-  let businessProcessXml = '';
-  if (objectType === 'Opportunity' || objectType === 'Lead') {
-    businessProcessName = `${recordType}_Process`;
-    businessProcessXml = buildBusinessProcessXml(businessProcessName, stages, lostStage);
-  }
-  const recordTypeXmlStr = buildRecordTypeXml(
-    recordType,
-    recordTypeLabel(recordType),
-    businessProcessName,
-    stageField,
-    stages,
-    lostStage,
-    objectType === 'CustomObject'
-  );
-
-  const innerParts = [fieldsXml, businessProcessXml, recordTypeXmlStr, rulesXml].filter(Boolean);
+  const innerParts = [fieldsXml, rulesXml].filter(Boolean);
 
   // Object metadata
   let objectXml;
@@ -869,10 +756,6 @@ ${innerParts.join('\n')}
 </CustomObject>
 `;
   }
-
-  // Path Assistant
-  const pathXml = buildPathAssistantXml(config);
-  const pathName = `${sanitizeMember(objectApiName.replace(/__c$/, ''))}_Path`;
 
   // Standard value set (only for Lead/Opp)
   let standardValueSetXml = null;
@@ -911,23 +794,6 @@ ${ruleMembers}
     </types>
 `;
   }
-  typesBlocks += `    <types>
-        <members>${objectApiName}.${recordType}</members>
-        <name>RecordType</name>
-    </types>
-`;
-  if (businessProcessName) {
-    typesBlocks += `    <types>
-        <members>${objectApiName}.${businessProcessName}</members>
-        <name>BusinessProcess</name>
-    </types>
-`;
-  }
-  typesBlocks += `    <types>
-        <members>${pathName}</members>
-        <name>PathAssistant</name>
-    </types>
-`;
   if (standardValueSetName) {
     typesBlocks += `    <types>
         <members>${standardValueSetName}</members>
@@ -946,13 +812,10 @@ ${typesBlocks}    <version>${SF_API_VERSION}</version>
     objectXml,
     objectFile: `objects/${objectApiName}.object`,
     packageXml,
-    pathXml,
-    pathFile: `pathAssistants/${pathName}.pathAssistant`,
     standardValueSetXml,
     standardValueSetFile: standardValueSetName ? `standardValueSets/${standardValueSetName}.standardValueSet` : null,
     fieldCount: customFields.length,
-    ruleCount: rules.length,
-    pathStepCount: stages.length
+    ruleCount: rules.length
   };
 }
 
@@ -961,7 +824,6 @@ async function buildPackageZip(config, rules) {
   const zip = new JSZip();
   zip.file('package.xml', built.packageXml);
   zip.file(built.objectFile, built.objectXml);
-  zip.file(built.pathFile, built.pathXml);
   if (built.standardValueSetFile) {
     zip.file(built.standardValueSetFile, built.standardValueSetXml);
   }
@@ -1010,10 +872,8 @@ async function generateRules() {
     showInstallSection({
       fieldCount: built.fieldCount,
       ruleCount: built.ruleCount,
-      pathStepCount: built.pathStepCount,
       objectApiName: config.objectApiName,
-      hasStandardValueSet: !!built.standardValueSetFile,
-      hasBusinessProcess: config.objectType === 'Opportunity' || config.objectType === 'Lead'
+      hasStandardValueSet: !!built.standardValueSetFile
     });
   } catch (e) {
     alert(`Generation failed: ${e.message}`);
@@ -1025,16 +885,13 @@ async function generateRules() {
   }
 }
 
-function showInstallSection({ fieldCount, ruleCount, pathStepCount, objectApiName, hasStandardValueSet, hasBusinessProcess }) {
+function showInstallSection({ fieldCount, ruleCount, objectApiName, hasStandardValueSet }) {
   const section = document.getElementById('installSection');
   section.classList.remove('hidden');
   document.getElementById('packageFilename').textContent = lastPackageName;
   const parts = [];
   if (fieldCount) parts.push(`${fieldCount} custom field${fieldCount !== 1 ? 's' : ''}`);
   if (ruleCount) parts.push(`${ruleCount} validation rule${ruleCount !== 1 ? 's' : ''}`);
-  parts.push('1 record type');
-  if (hasBusinessProcess) parts.push('1 business process');
-  parts.push(`1 path (${pathStepCount} step${pathStepCount !== 1 ? 's' : ''})`);
   if (hasStandardValueSet) parts.push('1 standard value set');
   document.getElementById('packageSummary').textContent = `${parts.join(' + ')} on ${objectApiName}`;
 
